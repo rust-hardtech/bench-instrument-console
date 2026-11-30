@@ -7,6 +7,8 @@ use egui_extras::{Column, TableBuilder};
 use rfd::FileDialog;
 use xlsxwriter::Workbook;
 
+use super::TimestampFormat;
+
 impl super::MyApp {
     pub fn show_recording_window(&mut self, ui: &mut egui::Ui) {
         if self.recording_open {
@@ -89,21 +91,20 @@ impl super::MyApp {
                                 ui.label("Timestamp format: ");
                                 ui.push_id("timestamp_format", |ui| {
                                     egui::ComboBox::from_label("")
-                                        .selected_text(match self.recording_timestamp_format {
-                                            super::TimestampFormat::Rfc3339 => "RFC3339",
-                                            super::TimestampFormat::Unix => "Unix",
-                                        })
+                                        .selected_text(self.recording_timestamp_format.label())
                                         .show_ui(ui, |ui| {
-                                            ui.selectable_value(
-                                                &mut self.recording_timestamp_format,
-                                                super::TimestampFormat::Rfc3339,
-                                                "RFC3339",
-                                            );
-                                            ui.selectable_value(
-                                                &mut self.recording_timestamp_format,
-                                                super::TimestampFormat::Unix,
-                                                "Unix",
-                                            );
+                                            for format in [
+                                                TimestampFormat::Rfc3339,
+                                                TimestampFormat::Unix,
+                                                TimestampFormat::UnixMillis,
+                                            ] {
+                                                let label = format.label();
+                                                ui.selectable_value(
+                                                    &mut self.recording_timestamp_format,
+                                                    format,
+                                                    label,
+                                                );
+                                            }
                                         });
                                 });
                             });
@@ -228,14 +229,7 @@ impl super::MyApp {
                                 })
                                 .body(|mut body| {
                                     for record in self.recording_data.iter() {
-                                        let ts = match self.recording_timestamp_format {
-                                            super::TimestampFormat::Rfc3339 => {
-                                                record.timestamp.to_rfc3339()
-                                            }
-                                            super::TimestampFormat::Unix => {
-                                                record.timestamp.timestamp().to_string()
-                                            }
-                                        };
+                                        let ts = self.format_record_timestamp(record);
                                         let cells = preview_cells(
                                             record, legacy, &ch_names, &st_names, &ts,
                                         );
@@ -347,14 +341,13 @@ impl super::MyApp {
                     .recording_data
                     .iter()
                     .map(|record| {
-                        let timestamp_value = match self.recording_timestamp_format {
-                            super::TimestampFormat::Rfc3339 => {
-                                serde_json::Value::String(record.timestamp.to_rfc3339())
-                            }
-                            super::TimestampFormat::Unix => serde_json::Value::Number(
-                                serde_json::Number::from(record.timestamp.timestamp()),
-                            ),
-                        };
+                        let timestamp_value = self
+                            .recording_timestamp_format
+                            .unix_timestamp(&record.timestamp)
+                            .map_or_else(
+                                || serde_json::Value::String(record.timestamp.to_rfc3339()),
+                                serde_json::Value::from,
+                            );
                         record_json(record, timestamp_value, legacy)
                     })
                     .collect();
@@ -400,9 +393,26 @@ impl super::MyApp {
     }
 
     fn format_record_timestamp(&self, record: &super::Record) -> String {
-        match self.recording_timestamp_format {
-            super::TimestampFormat::Rfc3339 => record.timestamp.to_rfc3339(),
-            super::TimestampFormat::Unix => record.timestamp.timestamp().to_string(),
+        self.recording_timestamp_format
+            .unix_timestamp(&record.timestamp)
+            .map_or_else(|| record.timestamp.to_rfc3339(), |value| value.to_string())
+    }
+}
+
+impl TimestampFormat {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Rfc3339 => "RFC3339",
+            Self::Unix => "Unix seconds",
+            Self::UnixMillis => "Unix milliseconds",
+        }
+    }
+
+    fn unix_timestamp(&self, timestamp: &chrono::DateTime<chrono::Utc>) -> Option<i64> {
+        match self {
+            Self::Rfc3339 => None,
+            Self::Unix => Some(timestamp.timestamp()),
+            Self::UnixMillis => Some(timestamp.timestamp_millis()),
         }
     }
 }
@@ -646,6 +656,44 @@ mod tests {
                 record_status("ocp", "0"),
                 record_status("otp", "0"),
             ],
+        }
+    }
+
+    #[test]
+    fn recording_timestamp_formats_match_preview_and_json_export() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("recording.json");
+        let record = super::super::Record {
+            timestamp: chrono::DateTime::from_timestamp_millis(1_000_123).unwrap(),
+            ..dmm_record()
+        };
+        let mut app = super::super::MyApp {
+            recording_file_path: path.to_str().unwrap().to_owned(),
+            recording_format: super::super::RecordingFormat::Json,
+            recording_data: vec![record],
+            ..Default::default()
+        };
+
+        for (format, text, json) in [
+            (
+                TimestampFormat::Rfc3339,
+                "1970-01-01T00:16:40.123+00:00",
+                serde_json::json!("1970-01-01T00:16:40.123+00:00"),
+            ),
+            (TimestampFormat::Unix, "1000", serde_json::json!(1000)),
+            (
+                TimestampFormat::UnixMillis,
+                "1000123",
+                serde_json::json!(1_000_123),
+            ),
+        ] {
+            app.recording_timestamp_format = format;
+            assert_eq!(app.format_record_timestamp(&app.recording_data[0]), text);
+
+            app.save_recording_data();
+            let exported: serde_json::Value =
+                serde_json::from_reader(File::open(&path).unwrap()).unwrap();
+            assert_eq!(exported[0]["timestamp"], json);
         }
     }
 
