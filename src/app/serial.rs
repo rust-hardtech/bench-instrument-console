@@ -1000,7 +1000,7 @@ mod tests {
         use super::*;
         use crate::MyApp;
 
-        fn read_command(port: &mut SerialStream) -> String {
+        fn await_query(port: &mut SerialStream, expected: &str) {
             let mut line = Vec::new();
             let deadline = Instant::now() + Duration::from_secs(2);
             loop {
@@ -1010,7 +1010,21 @@ mod tests {
                     Ok(1) => {
                         line.push(byte[0]);
                         if byte[0] == b'\n' {
-                            return String::from_utf8(line).unwrap();
+                            let query = std::str::from_utf8(&line).unwrap();
+                            if query == expected {
+                                return;
+                            }
+                            let reply: &[u8] = match query {
+                                "FUNC?\n" => b"VOLT\r\n",
+                                "RATE?\n" => b"M\r\n",
+                                "SYST:BEEP:STATe?\n" => b"OFF\r\n",
+                                "AUTO?\n" => b"1\r\n",
+                                "RANGE?\n" => b"50 V\r\n",
+                                _ => panic!("unexpected SCPI query: {query:?}"),
+                            };
+                            port.write_all(reply).unwrap();
+                            println!("PTY meter answered status query: {query:?}");
+                            line.clear();
                         }
                     }
                     Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
@@ -1033,16 +1047,17 @@ mod tests {
             ..MyApp::default()
         };
         app.poll_ready.store(true, Ordering::SeqCst);
+        app.refresh_requested.store(true, Ordering::SeqCst);
         {
             let _runtime = runtime.enter();
             app.spawn_serial_task();
         }
 
-        assert_eq!(read_command(&mut meter), "*IDN?\n");
+        await_query(&mut meter, "*IDN?\n");
         meter.write_all(b"OWON,XDM1041,123456,V4.3.0\r\n").unwrap();
         let readings = app.serial_rx.as_mut().unwrap();
         for (reply, expected) in [(b"5.000E-01\r\n", 0.5), (b"7.500E-01\r\n", 0.75)] {
-            assert_eq!(read_command(&mut meter), "MEAS?\n");
+            await_query(&mut meter, "MEAS?\n");
             meter.write_all(reply).unwrap();
             let value = runtime.block_on(async {
                 tokio::time::timeout(Duration::from_secs(2), readings.recv()).await
