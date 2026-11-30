@@ -1,0 +1,34 @@
+Bench Instrument Console
+
+Original project: RustyMeter (markusdd/rusty_meter)
+Original project URL: https://github.com/markusdd/rusty_meter
+Imported default branch: master
+Imported source commit: 6bd6b78b5fa063759bcc941ad528fd3c66371bd8
+Original copyright: Copyright (c) 2025 Markus Krause
+Original license: MIT (see LICENSE).
+Original package author: Markus Krause <Krause.Markus@gmx.com>.
+
+OWON XDM protocol work by TheHWCave:
+https://github.com/TheHWcave/OWON-XDM1041
+
+Victor 86E serial captures and settings by Markus Krause and MFJoyBoy:
+https://github.com/markusdd/rusty_meter/issues/16
+Additional Victor protocol references and credits are in the device modules.
+The XDM2041/XDM3041/XDM3051 support contribution is credited to jhalilaj.
+
+B612 and B612 Mono font files are copyright 2012 The B612 Project Authors.
+Source: https://github.com/polarsys/b612
+The font files are distributed under the SIL Open Font License 1.1.
+See assets/fonts/OFL.txt.
+
+The chart-line icon files are from or derived from Font Awesome Free 6.5.2
+by Fonticons, Inc., copyright 2024. The SVG icon is CC BY 4.0.
+The included icon uses a cyan fill and is also provided in PNG and ICO formats.
+https://fontawesome.com/icons/chart-line
+https://creativecommons.org/licenses/by/4.0/
+
+The egui-dropdown dependency is copyright (c) 2022-2023 ItsEthra, MIT.
+The packaged project originally locked the compatibility branch at
+983443fd46f5fe25eeea47a634759763b2e6a3ff. The same library source and manifest
+are available in the crates.io release 0.16.0, which supplies the dependency.
+https://crates.io/crates/egui-dropdown/0.16.0

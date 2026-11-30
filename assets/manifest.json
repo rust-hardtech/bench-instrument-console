@@ -1,0 +1,17 @@
+{
+  "name": "Bench Instrument Console",
+  "short_name": "Bench Console",
+  "icons": [
+    {
+      "src": "./chart-line-solid.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ],
+  "lang": "en-US",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "white",
+  "theme_color": "white"
+}
