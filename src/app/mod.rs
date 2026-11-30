@@ -116,6 +116,7 @@ pub enum RecordingMode {
 pub enum TimestampFormat {
     Rfc3339,
     Unix,
+    UnixMillis,
 }
 
 /// One numeric quantity on a sample (DMM primary, PSU V/I/P, later a DMM secondary).

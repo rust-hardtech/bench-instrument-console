@@ -41,7 +41,10 @@ install the device's USB serial driver if no COM port appears.
 2. Apply a stable, known DC signal. Check that the reading and unit match the
    meter display and that the graph tracks a change in the input.
 3. Start a recording, collect several samples, then stop and export a CSV.
-   Check that the values and timestamps agree with the capture.
+   Check that the values and timestamps agree with the capture. In the recording
+   window, choose **Unix milliseconds** for numeric timestamps on subsecond
+   samples, **Unix seconds** for whole seconds, or **RFC3339** for readable
+   date and time.
 
 For a Victor meter, select the matching **Victor Serial** or **Victor USB HID**
 option and change ranges on the meter itself. For a Kiprim DC620S, leave the
