@@ -578,13 +578,7 @@ impl super::MyApp {
         let poll_serial_rx = true;
 
         if poll_serial_rx {
-            if let Some(ref mut rx) = self.serial_rx {
-                while let Ok(meas_opt) = rx.try_recv() {
-                    if let Some(meas) = meas_opt {
-                        self.curr_meas = meas;
-                    }
-                }
-            }
+            self.poll_serial_measurements();
         }
 
         // After *IDN? is stored on `device`, play dialect bootstrap then user connect macros.
