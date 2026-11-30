@@ -356,6 +356,24 @@ fn discard_pending_input(serial: &mut SerialStream) {
 }
 
 impl super::MyApp {
+    pub(super) fn poll_serial_measurements(&mut self) {
+        let Some(rx) = &mut self.serial_rx else {
+            return;
+        };
+        while let Ok(measurement) = rx.try_recv() {
+            if let Some(measurement) = measurement {
+                self.curr_meas = measurement;
+            }
+        }
+        if rx.is_closed()
+            && self.connection_type == super::ConnectionType::ScpiSerial
+            && self.connection_state == super::ConnectionState::Connected
+        {
+            self.disconnect();
+            self.connection_error = Some("Serial port disconnected".to_owned());
+        }
+    }
+
     pub fn spawn_serial_task(&mut self) {
         if self.serial.is_none() {
             return;
@@ -430,7 +448,7 @@ impl super::MyApp {
                             println!("Queued SYST:LOC and *RST (if set) for shutdown, queue: {:?}", command_queue);
                         }
                     }
-                    _ = async {
+                    port_closed = async {
                         let debug = *value_debug_shared.lock().unwrap();
                         let interval = *poll_interval_shared.lock().unwrap();
 
@@ -469,6 +487,7 @@ impl super::MyApp {
                                         }
                                         loop {
                                             match serial.read(&mut readbuf) {
+                                                Ok(0) => return true,
                                                 Ok(count) => {
                                                     let chunk = String::from_utf8_lossy(
                                                         &readbuf[..count],
@@ -508,6 +527,9 @@ impl super::MyApp {
                                                 }
                                             }
                                         }
+                                    }
+                                    if event.is_read_closed() {
+                                        return true;
                                     }
                                 }
                             }
@@ -595,7 +617,12 @@ impl super::MyApp {
                         }
 
                         tokio::time::sleep(Duration::from_millis(interval)).await;
-                    } => {}
+                        false
+                    } => {
+                        if port_closed {
+                            break;
+                        }
+                    }
                 }
 
                 if shutting_down {
@@ -966,6 +993,97 @@ async fn on_timeouts(
 #[cfg(test)]
 mod tests {
     use super::take_scpi_line;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scpi_task_releases_port_after_pty_disconnect() {
+        use super::*;
+        use crate::MyApp;
+
+        fn await_query(port: &mut SerialStream, expected: &str) {
+            let mut line = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                assert!(Instant::now() < deadline, "no complete SCPI query");
+                let mut byte = [0];
+                match port.read(&mut byte) {
+                    Ok(1) => {
+                        line.push(byte[0]);
+                        if byte[0] == b'\n' {
+                            let query = std::str::from_utf8(&line).unwrap();
+                            if query == expected {
+                                return;
+                            }
+                            let reply: &[u8] = match query {
+                                "FUNC?\n" => b"VOLT\r\n",
+                                "RATE?\n" => b"M\r\n",
+                                "SYST:BEEP:STATe?\n" => b"OFF\r\n",
+                                "AUTO?\n" => b"1\r\n",
+                                "RANGE?\n" => b"50 V\r\n",
+                                _ => panic!("unexpected SCPI query: {query:?}"),
+                            };
+                            port.write_all(reply).unwrap();
+                            println!("PTY meter answered status query: {query:?}");
+                            line.clear();
+                        }
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    result => panic!("unexpected PTY read: {result:?}"),
+                }
+            }
+        }
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (mut meter, port) = SerialStream::pair().unwrap();
+        let mut app = MyApp {
+            serial: Some(port),
+            connection_state: super::super::ConnectionState::Connected,
+            ..MyApp::default()
+        };
+        app.poll_ready.store(true, Ordering::SeqCst);
+        app.refresh_requested.store(true, Ordering::SeqCst);
+        {
+            let _runtime = runtime.enter();
+            app.spawn_serial_task();
+        }
+
+        await_query(&mut meter, "*IDN?\n");
+        meter.write_all(b"OWON,XDM1041,123456,V4.3.0\r\n").unwrap();
+        let readings = app.serial_rx.as_mut().unwrap();
+        for (reply, expected) in [(b"5.000E-01\r\n", 0.5), (b"7.500E-01\r\n", 0.75)] {
+            await_query(&mut meter, "MEAS?\n");
+            meter.write_all(reply).unwrap();
+            let value = runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(2), readings.recv()).await
+            });
+            println!("SCPI measurement channel: {value:?}");
+            assert_eq!(value.unwrap(), Some(Some(expected)));
+        }
+
+        drop(meter);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !readings.is_closed() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let closed = readings.is_closed();
+        println!("measurement channel closed after PTY hangup: {closed}");
+        runtime.shutdown_background();
+        assert!(closed, "serial worker did not exit");
+
+        app.poll_serial_measurements();
+        assert!(app.connection_state == super::super::ConnectionState::Disconnected);
+        assert_eq!(
+            app.connection_error.as_deref(),
+            Some("Serial port disconnected")
+        );
+        assert!(app.serial_tx.is_none());
+    }
 
     #[test]
     fn splits_batched_status_replies() {
