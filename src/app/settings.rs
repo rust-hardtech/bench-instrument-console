@@ -1,4 +1,6 @@
-use egui::{Context, TextEdit, Window, color_picker::color_picker_color32};
+use std::num::NonZeroU32;
+
+use egui::{Context, DragValue, TextEdit, Window, color_picker::color_picker_color32};
 
 impl super::MyApp {
     pub fn show_settings(&mut self, ctx: &Context) {
@@ -35,8 +37,13 @@ impl super::MyApp {
 
                         ui.label("Baud rate:");
                         ui.add(
-                            TextEdit::singleline(&mut self.baud_rate.to_string())
-                                .desired_width(800.0),
+                            DragValue::new(&mut self.baud_rate)
+                                .range(1..=u32::MAX)
+                                .custom_parser(|text| {
+                                    text.parse::<NonZeroU32>()
+                                        .ok()
+                                        .map(|baud| f64::from(baud.get()))
+                                }),
                         );
                         ui.label("Data Bits (ignored right now, always 8):");
                         ui.add(
