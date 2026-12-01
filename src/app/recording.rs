@@ -1,8 +1,9 @@
 use std::fs::File;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use csv::WriterBuilder;
-use egui::{FontId, RichText, TextEdit, ViewportBuilder, ViewportId};
+use egui::{DragValue, FontId, RichText, TextEdit, ViewportBuilder, ViewportId};
 use egui_extras::{Column, TableBuilder};
 use rfd::FileDialog;
 use xlsxwriter::Workbook;
@@ -155,11 +156,14 @@ impl super::MyApp {
                                 ui.horizontal(|ui| {
                                     ui.label("Interval (ms): ");
                                     ui.add(
-                                        TextEdit::singleline(
-                                            &mut self.recording_interval_ms.to_string(),
-                                        )
-                                        .desired_width(100.0)
-                                        .hint_text("Enter interval in ms"),
+                                        DragValue::new(&mut self.recording_interval_ms)
+                                            .range(1..=u64::MAX)
+                                            .update_while_editing(false)
+                                            .custom_parser(|text| {
+                                                text.parse::<NonZeroU64>()
+                                                    .ok()
+                                                    .map(|interval| interval.get() as f64)
+                                            }),
                                     );
                                 });
                             }
